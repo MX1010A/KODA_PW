@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import shutil
 from collections import deque
 import numpy as np
 import sys
@@ -121,28 +122,94 @@ def decode(code, cdf, range_bits, bits_renorm):
     return np.array(symbols)
 
 
+def clear_output_folder(folder):
+    os.makedirs(folder, exist_ok=True)
+
+    for item in os.listdir(folder):
+        path = os.path.join(folder, item)
+
+        if os.path.isfile(path) or os.path.islink(path):
+            os.remove(path)
+        elif os.path.isdir(path):
+            shutil.rmtree(path)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Temporary ANS encoder")
+
+    parser.add_argument(
+        "-i", "--input-folder",
+        default="obrazy_testowe",
+        help="Input directory"
+    )
+
+    parser.add_argument(
+        "-o", "--output-folder",
+        default="output-encoded",
+        help="Output directory"
+    )
+
+    parser.add_argument(
+        "--cdf",
+        default="cdf.txt",
+        help="CDF file path"
+    )
+
+    parser.add_argument(
+        "--range-bits",
+        type=int,
+        default=32,
+        help="Range bits"
+    )
+
+    parser.add_argument(
+        "--renorm-bits",
+        type=int,
+        default=16,
+        help="Renormalization bits"
+    )
+
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        default=False,
+        help="Enable verification"
+    )
+
+    return parser.parse_args()
+
+
+def resolve_path(root, path):
+    if os.path.isabs(path):
+        return path
+    return os.path.join(root, path)
+
 
 def main():
-    range_bits = x_t(32)
-    bits_renorm = x_t(16)
+    args = parse_args()
 
-    # Input symbols
     rootpath = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    inputfolder = rootpath+"\\obrazy_testowe"
-    outputfolder = rootpath+"\\output"
-    info = 1
-    check = 0
-    cdf = cdf_read("cdf.txt")
 
-    for file in os.listdir(inputfolder):
-        data_in = np.fromfile(inputfolder+'\\'+file, 'u1')
+    input_folder = resolve_path(rootpath, args.input_folder)
+    output_folder = resolve_path(rootpath, args.output_folder)
+
+    clear_output_folder(output_folder)
+
+    cdf = cdf_read(args.cdf)
+    range_bits = x_t(args.range_bits)
+    bits_renorm = x_t(args.renorm_bits)
+    check = args.check
+    info = 1
+
+    for file in os.listdir(input_folder):
+        data_in = np.fromfile(input_folder+'\\'+file, 'u1')
 
         encoded = encode(data_in, cdf, range_bits, bits_renorm)
 
-        if outputfolder == "":
+        if output_folder == "":
             sys.stdout.buffer.write(encoded.tobytes())
         else:
-            encoded.tofile(outputfolder+'\\'+file)
+            encoded.tofile(output_folder+'\\'+file)
 
         # saved = np.fromfile(outputfolder+'\\'+file, 'H')
         # if not np.array_equal(saved, encoded):
@@ -156,7 +223,7 @@ def main():
                 print('decoded(code) != data_in')
                 exit(1)
             else:
-                encoded2 = np.fromfile(outputfolder+'\\'+file, 'H')
+                encoded2 = np.fromfile(output_folder+'\\'+file, 'H')
                 decoded2 = decode(encoded2, cdf, range_bits, bits_renorm)
                 if not np.array_equal(encoded, encoded2):
                     print('encoded != encoded(file)')
@@ -167,8 +234,6 @@ def main():
                 elif not np.array_equal(data_in, decoded2):
                     print('data_in != decoded(file)')
                     exit(1)
-
-
 
         if info:
             print(f'compression ratio {data_in.nbytes / encoded.nbytes} ({data_in.nbytes} -> {encoded.nbytes})',

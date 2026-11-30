@@ -15,6 +15,7 @@ env/
 
 # Generated encoded/decoded data
 output/
+output-encoded/
 output-decoded/
 
 # Temporary files

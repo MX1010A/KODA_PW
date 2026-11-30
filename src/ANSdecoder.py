@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 
 import argparse
+import shutil
 from collections import deque
 import numpy as np
+import time
 import sys
 import os
 from PIL import Image
@@ -85,37 +87,119 @@ def decode(code, cdf, range_bits, bits_renorm):
     return np.array(symbols)
 
 
+def clear_output_folder(folder):
+    os.makedirs(folder, exist_ok=True)
+
+    for item in os.listdir(folder):
+        path = os.path.join(folder, item)
+
+        if os.path.isfile(path) or os.path.islink(path):
+            os.remove(path)
+        elif os.path.isdir(path):
+            shutil.rmtree(path)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="ANS Decoder")
+
+    parser.add_argument(
+        "-i", "--input-folder",
+        default="output-encoded",
+        help="Directory containing encoded files"
+    )
+
+    parser.add_argument(
+        "-o", "--output-folder",
+        default="output-decoded",
+        help="Directory for decoded files"
+    )
+
+    parser.add_argument(
+        "--cdf",
+        default="cdf.txt",
+        help="Path to CDF file"
+    )
+
+    parser.add_argument(
+        "--range-bits",
+        type=int,
+        default=32,
+        help="Range bits"
+    )
+
+    parser.add_argument(
+        "--renorm-bits",
+        type=int,
+        default=16,
+        help="Renormalization bits"
+    )
+
+    parser.add_argument(
+        "--original-folder",
+        default="obrazy_testowe",
+        help="Directory containing original files for verification"
+    )
+
+    parser.add_argument(
+        "--check",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Verify decoded files against originals"
+    )
+
+    return parser.parse_args()
+
+
+def resolve_path(root, path):
+    if os.path.isabs(path):
+        return path
+    return os.path.join(root, path)
+
+
 def main():
-    range_bits = x_t(32)
-    bits_renorm = x_t(16)
+    args = parse_args()
 
-    # Input symbols
     rootpath = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    obrazyfolder = rootpath+"\\obrazy_testowe"
-    inputfolder = rootpath+"\\output"
-    outputfolder = rootpath+"\\output-decoded"
-    check = 0
-    cdf = cdf_read("cdf.txt")
 
-    for file in os.listdir(inputfolder):
-        data_in = np.fromfile(inputfolder+'\\'+file, 'H')
+    input_folder = resolve_path(rootpath, args.input_folder)
+    output_folder = resolve_path(rootpath, args.output_folder)
+    original_folder = resolve_path(rootpath, args.original_folder)
 
-        original = np.fromfile(obrazyfolder + '\\' + file, 'u1')
-        # encoded = encode(data_in, cdf, range_bits, bits_renorm)
+    clear_output_folder(output_folder)
+
+    cdf = cdf_read(args.cdf)
+    range_bits = x_t(args.range_bits)
+    bits_renorm = x_t(args.renorm_bits)
+    check = args.check
+
+    for file in os.listdir(input_folder):
+        data_in = np.fromfile(input_folder+'\\'+file, 'H')
+
+        original = np.fromfile(original_folder + '\\' + file, 'u1')
+
+        start_time = time.perf_counter()
+
         decoded = decode(data_in, cdf, range_bits, bits_renorm)
+
+        end_time = time.perf_counter()
+        decoding_time = end_time - start_time
+
         decoded = decoded.astype(np.uint8)
 
-        if outputfolder == "":
+        if output_folder == "":
             sys.stdout.buffer.write(decoded.tobytes())
         else:
-            decoded.tofile(outputfolder + '\\' + file)
+            decoded.tofile(output_folder + '\\' + file)
 
         if check:
-            decoded2 = np.fromfile(outputfolder + '\\' + file, 'u1')
+            decoded2 = np.fromfile(output_folder + '\\' + file, 'u1')
             if not np.array_equal(decoded2, original):
                 print('Output check failed', file=sys.stderr)
                 exit(1)
-        print("Obraz "+file+" odkodowany")
+
+        result_string = f"File {file} decoded in {decoding_time:.6f}."
+        if check: result_string += " Result matches the original."
+        print(result_string)
 
 
 if (__name__ == '__main__'):
